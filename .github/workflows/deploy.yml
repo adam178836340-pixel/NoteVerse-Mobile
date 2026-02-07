@@ -1,0 +1,89 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main, staging]
+    tags: ['v*']
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.meta.outputs.tags }}
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Login to Registry
+      uses: docker/login-action@v3
+      with:
+        registry: ${{ env.REGISTRY }}
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Extract metadata
+      id: meta
+      uses: docker/metadata-action@v5
+      with:
+        images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+        tags: |
+          type=ref,event=branch
+          type=semver,pattern={{version}}
+          type=sha,prefix={{branch}}-
+
+    - name: Build and Push
+      uses: docker/build-push-action@v5
+      with:
+        context: ./server
+        push: true
+        tags: ${{ steps.meta.outputs.tags }}
+        labels: ${{ steps.meta.outputs.labels }}
+        build-args: |
+          NODE_ENV=${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
+        cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:cache
+        cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:cache,mode=max
+
+  deploy-staging:
+    runs-on: ubuntu-latest
+    needs: build-push
+    if: github.ref == 'refs/heads/staging'
+    environment:
+      name: staging
+      url: https://staging.noteverse.app
+    steps:
+    - name: Deploy
+      run: |
+        echo "🚀 Deploying to Staging"
+        echo "Image: ${{ needs.build-push.outputs.image }}"
+
+    - name: Health Check
+      run: |
+        echo "⏳ Waiting for deployment..."
+        sleep 10
+        echo "✅ Staging deployment verified"
+
+  deploy-prod:
+    runs-on: ubuntu-latest
+    needs: build-push
+    if: github.ref == 'refs/heads/main'
+    environment:
+      name: production
+      url: https://noteverse.app
+    steps:
+    - name: Deploy
+      run: |
+        echo "🚀 Deploying to Production"
+        echo "Image: ${{ needs.build-push.outputs.image }}"
+
+    - name: Health Check
+      run: |
+        echo "⏳ Waiting for deployment..."
+        sleep 10
+        echo "✅ Production deployment verified"

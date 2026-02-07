@@ -1,0 +1,147 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String         @id @default(uuid())
+  email             String         @unique
+  password          String
+  username          String?
+  bio               String?
+  avatar            String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  resetToken        String?
+  resetTokenExpiry  DateTime?
+  subscription      Subscription?
+  notes             Note[]
+  purchases         Purchase[]
+  likes             Like[]
+  stats             UserStats?
+}
+
+model Subscription {
+  id              String   @id @default(uuid())
+  userId          String   @unique
+  tier            String   @default("free") // "free" or "pro"
+  status          String   @default("active") // "active", "canceled", "expired"
+  startedAt       DateTime @default(now())
+  expiresAt       DateTime?
+  canceledAt      DateTime?
+  stripeCustomerId String?
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Note {
+  id            String      @id @default(uuid())
+  userId        String
+  title         String
+  content       String
+  keywords      String?
+  isPublic      Boolean     @default(false)
+  isPremium     Boolean     @default(false)
+  price         Float?
+  viewCount     Int         @default(0)
+  likeCount     Int         @default(0)
+  purchaseCount Int         @default(0)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connections   Connection[] @relation("SourceNote")
+  connectedTo   Connection[] @relation("TargetNote")
+  purchases     Purchase[]
+  likes         Like[]
+  graphNode     GraphNode?
+
+  @@index([userId])
+  @@index([isPublic])
+  @@index([isPremium])
+  @@index([viewCount])
+  @@index([likeCount])
+}
+
+model Connection {
+  id            String   @id @default(uuid())
+  sourceNoteId  String
+  targetNoteId  String
+  strength      Float    @default(0.5)
+  createdAt     DateTime @default(now())
+  sourceNote    Note     @relation("SourceNote", fields: [sourceNoteId], references: [id], onDelete: Cascade)
+  targetNote    Note     @relation("TargetNote", fields: [targetNoteId], references: [id], onDelete: Cascade)
+  graphEdge     GraphEdge?
+
+  @@unique([sourceNoteId, targetNoteId])
+  @@index([sourceNoteId])
+  @@index([targetNoteId])
+}
+
+model Purchase {
+  id        String   @id @default(uuid())
+  userId    String
+  noteId    String
+  amount    Float
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  note      Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, noteId])
+  @@index([userId])
+  @@index([noteId])
+}
+
+model Like {
+  id        String   @id @default(uuid())
+  userId    String
+  noteId    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  note      Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, noteId])
+  @@index([userId])
+  @@index([noteId])
+}
+
+model UserStats {
+  id             String   @id @default(uuid())
+  userId         String   @unique
+  totalNotes     Int      @default(0)
+  publicNotes    Int      @default(0)
+  totalViews     Int      @default(0)
+  totalLikes     Int      @default(0)
+  totalEarnings  Float    @default(0)
+  totalSpending  Float    @default(0)
+  expertiseScore Float    @default(0)
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expertiseScore])
+  @@index([totalViews])
+}
+
+model GraphNode {
+  id        String   @id @default(uuid())
+  noteId    String   @unique
+  x         Float    @default(0)
+  y         Float    @default(0)
+  vx        Float    @default(0)
+  vy        Float    @default(0)
+  note      Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+}
+
+model GraphEdge {
+  id           String     @id @default(uuid())
+  connectionId String     @unique
+  weight       Float      @default(1.0)
+  connection   Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+}
